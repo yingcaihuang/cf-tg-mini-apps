@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>导航页面 - iPhone 购买意愿收集</title>
+    <link rel="stylesheet" href="./src/styles/main.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .nav-container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 40px 20px;
+        }
+        
+        .nav-header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        
+        .nav-header h1 {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .nav-grid {
+            display: grid;
+            gap: 20px;
+        }
+        
+        .nav-card {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            text-decoration: none;
+            color: var(--text-primary);
+            transition: var(--transition);
+            border: 2px solid transparent;
+        }
+        
+        .nav-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-medium);
+            border-color: var(--primary-color);
+        }
+        
+        .nav-card h3 {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .nav-card p {
+            color: var(--text-secondary);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        
+        .nav-icon {
+            font-size: 24px;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-left: auto;
+        }
+        
+        .status-active {
+            background: rgba(52, 199, 89, 0.1);
+            color: var(--success-color);
+        }
+        
+        .status-dev {
+            background: rgba(255, 149, 0, 0.1);
+            color: var(--warning-color);
+        }
+    </style>
+</head>
+<body>
+    <div class="nav-container">
+        <div class="nav-header">
+            <h1>📱 iPhone 购买意愿收集</h1>
+            <p>Telegram Mini App 功能导航</p>
+        </div>
+
+        <div class="nav-grid">
+            <a href="/" class="nav-card">
+                <h3>
+                    <span class="nav-icon">📝</span>
+                    主表单页面
+                    <span class="status-badge status-active">生产</span>
+                </h3>
+                <p>用户填写 iPhone 购买意愿的主要表单页面，支持 Telegram Mini App 集成。</p>
+            </a>
+
+            <a href="/test.html" class="nav-card">
+                <h3>
+                    <span class="nav-icon">🧪</span>
+                    测试页面
+                    <span class="status-badge status-dev">测试</span>
+                </h3>
+                <p>用于开发和测试的表单页面，包含额外的调试信息。</p>
+            </a>
+
+            <a href="/analytics-dashboard.html" class="nav-card">
+                <h3>
+                    <span class="nav-icon">📊</span>
+                    Analytics Dashboard
+                    <span class="status-badge status-active">分析</span>
+                </h3>
+                <p>数据分析和可视化界面，展示用户行为统计和趋势分析。</p>
+            </a>
+
+            <a href="/api/statistics" class="nav-card">
+                <h3>
+                    <span class="nav-icon">🔢</span>
+                    统计数据 API
+                    <span class="status-badge status-active">API</span>
+                </h3>
+                <p>获取表单提交统计数据的 JSON API 接口。</p>
+            </a>
+
+            <a href="/api/analytics" class="nav-card">
+                <h3>
+                    <span class="nav-icon">📈</span>
+                    Analytics API
+                    <span class="status-badge status-active">API</span>
+                </h3>
+                <p>获取详细分析数据的 API 接口，支持时间范围和事件类型过滤。</p>
+            </a>
+        </div>
+
+        <div style="text-align: center; margin-top: 40px; color: var(--text-secondary); font-size: 14px;">
+            <p>版本: 1.0.2 | 最后更新: 2024年1月</p>
+        </div>
+    </div>
+</body>
+</html>

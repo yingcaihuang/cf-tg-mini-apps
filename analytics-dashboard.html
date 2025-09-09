@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics Dashboard - iPhone 购买意愿分析</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/extension/bmap.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #007AFF;
+            --secondary-color: #5856D6;
+            --success-color: #34C759;
+            --warning-color: #FF9500;
+            --background-color: #F2F2F7;
+            --surface-color: #FFFFFF;
+            --text-primary: #000000;
+            --text-secondary: #8E8E93;
+            --border-color: #C7C7CC;
+            --shadow-light: 0 2px 8px rgba(0, 0, 0, 0.1);
+            --border-radius: 12px;
+            --border-radius-small: 8px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 0;
+            line-height: 1.6;
+        }
+        
+        .dashboard {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        .dashboard-header {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+        
+        .dashboard-header h1 {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 32px;
+        }
+        
+        .stat-card {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            text-align: center;
+        }
+        
+        .stat-number {
+            font-size: 36px;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin-bottom: 8px;
+        }
+        
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-weight: 500;
+        }
+        
+        .chart-container {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            margin-bottom: 24px;
+        }
+        
+        .chart-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--text-primary);
+        }
+        
+        .chart-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 24px;
+        }
+        
+        .chart-item {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 20px;
+            box-shadow: var(--shadow-light);
+        }
+        
+        .chart-item h3 {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--text-primary);
+        }
+        
+        .chart-wrapper {
+            height: 300px;
+            width: 100%;
+        }
+        
+        .map-container {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            margin-bottom: 24px;
+        }
+        
+        .map-wrapper {
+            height: 500px;
+            width: 100%;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+        
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .control-group label {
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        
+        .control-group select {
+            padding: 8px 12px;
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius-small);
+            font-size: 14px;
+            background: var(--surface-color);
+        }
+        
+        .refresh-btn {
+            padding: 8px 16px;
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: var(--border-radius-small);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+        
+        .refresh-btn:hover {
+            background: var(--secondary-color);
+        }
+        
+        .error-message {
+            background: #FFE5E5;
+            color: #D70015;
+            padding: 16px;
+            border-radius: var(--border-radius);
+            margin-bottom: 24px;
+            display: none;
+        }
+        
+        .data-info {
+            background: #F0F8FF;
+            border: 1px solid #007AFF;
+            border-radius: var(--border-radius);
+            padding: 20px;
+            margin-bottom: 24px;
+        }
+        
+        .info-section {
+            margin-bottom: 20px;
+        }
+        
+        .info-section h3 {
+            color: var(--primary-color);
+            margin-bottom: 12px;
+            font-size: 16px;
+        }
+        
+        .info-section ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+        
+        .info-section li {
+            margin-bottom: 4px;
+            color: var(--text-secondary);
+        }
+        
+        .submissions-info {
+            background: #F8F9FA;
+            border: 1px solid #E9ECEF;
+            border-radius: var(--border-radius);
+            padding: 20px;
+            margin-bottom: 24px;
+        }
+        
+        .submissions-grid {
+            display: grid;
+            gap: 16px;
+            margin-top: 16px;
+        }
+        
+        .submission-card {
+            background: white;
+            border: 1px solid #E9ECEF;
+            border-radius: var(--border-radius-small);
+            padding: 16px;
+        }
+        
+        .submission-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+        
+        .submission-time {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        
+        .submission-details p {
+            margin: 4px 0;
+            font-size: 14px;
+        }
+        
+        .dashboard-link {
+            color: var(--primary-color);
+            text-decoration: none;
+            font-weight: 500;
+        }
+        
+        .instructions {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-top: 8px;
+        }
+        
+        @media (max-width: 768px) {
+            .chart-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .map-wrapper {
+                height: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <div class="dashboard-header">
+            <h1>iPhone 购买意愿数据分析</h1>
+            <p>实时分析用户购买意愿和偏好</p>
+        </div>
+        
+        <div class="controls">
+            <div class="control-group">
+                <label for="timeRange">时间范围</label>
+                <select id="timeRange">
+                    <option value="1h">最近1小时</option>
+                    <option value="24h" selected>最近24小时</option>
+                    <option value="7d">最近7天</option>
+                    <option value="30d">最近30天</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label for="eventType">事件类型</label>
+                <select id="eventType">
+                    <option value="">全部事件</option>
+                    <option value="form_submission">表单提交</option>
+                    <option value="page_view">页面访问</option>
+                    <option value="error">错误</option>
+                </select>
+            </div>
+            <button class="refresh-btn" onclick="loadAnalytics()">🔄 刷新数据</button>
+        </div>
+        
+        <div id="errorMessage" class="error-message"></div>
+        
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-number" id="totalEvents">...</div>
+                <div class="stat-label">总事件数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="formSubmissions">...</div>
+                <div class="stat-label">表单提交</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="uniqueUsers">...</div>
+                <div class="stat-label">独立用户</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="avgCompletion">...</div>
+                <div class="stat-label">完成率</div>
+            </div>
+        </div>
+        
+        <div class="map-container">
+            <div class="chart-title">🌍 IP 地理位置分布</div>
+            <div id="geoMap" class="map-wrapper"></div>
+        </div>
+        
+        <div class="chart-grid">
+            <div class="chart-item">
+                <h3>📱 iPhone 型号偏好</h3>
+                <div id="modelChart" class="chart-wrapper"></div>
+            </div>
+            <div class="chart-item">
+                <h3>💰 预算分布</h3>
+                <div id="budgetChart" class="chart-wrapper"></div>
+            </div>
+        </div>
+        
+        <div class="chart-grid">
+            <div class="chart-item">
+                <h3>⏰ 购买时间偏好</h3>
+                <div id="timeChart" class="chart-wrapper"></div>
+            </div>
+            <div class="chart-item">
+                <h3>🎯 功能关注度</h3>
+                <div id="featuresChart" class="chart-wrapper"></div>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <div class="chart-title">📊 数据收集信息</div>
+            <div id="dataCollectionInfo" class="data-info">
+                <p>正在加载数据收集信息...</p>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <div class="chart-title">📝 最近提交数据</div>
+            <div id="recentSubmissions" class="submissions-info">
+                <p>正在加载最近提交数据...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let charts = {};
+        let geoMap = null;
+
+        // 将购买时间英文值转换为中文标签
+        function getTimeLabel(timeValue) {
+            const timeLabels = {
+                'immediately': '立即购买',
+                '1month': '1个月内',
+                '3months': '3个月内',
+                '6months': '6个月内',
+                'waiting': '等待新品发布'
+            };
+            return timeLabels[timeValue] || timeValue;
+        }
+
+        // 将功能特性英文值转换为中文标签
+        function getFeatureLabel(featureValue) {
+            const featureLabels = {
+                'camera': '相机性能',
+                'battery': '电池续航',
+                'performance': '性能表现',
+                'design': '外观设计',
+                'storage': '存储容量',
+                'price': '价格'
+            };
+            return featureLabels[featureValue] || featureValue;
+        }
+
+        function initCharts() {
+            // 初始化地理分布地图
+            geoMap = echarts.init(document.getElementById('geoMap'));
+            
+            // 初始化 iPhone 型号偏好图表
+            const modelChart = echarts.init(document.getElementById('modelChart'));
+            charts.model = modelChart;
+            
+            // 初始化预算分布图表
+            const budgetChart = echarts.init(document.getElementById('budgetChart'));
+            charts.budget = budgetChart;
+            
+            // 初始化购买时间偏好图表
+            const timeChart = echarts.init(document.getElementById('timeChart'));
+            charts.time = timeChart;
+            
+            // 初始化功能关注度图表
+            const featuresChart = echarts.init(document.getElementById('featuresChart'));
+            charts.features = featuresChart;
+            
+            // 设置初始图表配置
+            setInitialChartConfigs();
+        }
+
+        function setInitialChartConfigs() {
+            // iPhone 型号偏好图表配置
+            charts.model.setOption({
+                title: {
+                    text: 'iPhone 型号偏好',
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 14,
+                        fontWeight: 'normal'
+                    }
+                },
+                tooltip: {
+                    trigger: 'item',
+                    formatter: '{a} <br/>{b}: {c} ({d}%)'
+                },
+                legend: {
+                    orient: 'vertical',
+                    left: 'left',
+                    top: 'middle'
+                },
+                series: [{
+                    name: '型号偏好',
+                    type: 'pie',
+                    radius: ['40%', '70%'],
+                    avoidLabelOverlap: false,
+                    label: {
+                        show: false,
+                        position: 'center'
+                    },
+                    emphasis: {
+                        label: {
+                            show: true,
+                            fontSize: '18',
+                            fontWeight: 'bold'
+                        }
+                    },
+                    labelLine: {
+                        show: false
+                    },
+                    data: [
+                        { value: 0, name: '暂无数据' }
+                    ]
+                }]
+            });
+
+            // 预算分布图表配置
+            charts.budget.setOption({
+                title: {
+                    text: '预算分布',
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 14,
+                        fontWeight: 'normal'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {
+                        type: 'shadow'
+                    }
+                },
+                xAxis: {
+                    type: 'category',
+                    data: ['暂无数据']
+                },
+                yAxis: {
+                    type: 'value'
+                },
+                series: [{
+                    name: '用户数量',
+                    type: 'bar',
+                    data: [0],
+                    itemStyle: {
+                        color: '#007AFF'
+                    }
+                }]
+            });
+
+            // 购买时间偏好图表配置
+            charts.time.setOption({
+                title: {
+                    text: '购买时间偏好',
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 14,
+                        fontWeight: 'normal'
+                    }
+                },
+                tooltip: {
+                    trigger: 'item'
+                },
+                series: [{
+                    name: '时间偏好',
+                    type: 'pie',
+                    radius: '50%',
+                    data: [
+                        { value: 0, name: '暂无数据' }
+                    ],
+                    emphasis: {
+                        itemStyle: {
+                            shadowBlur: 10,
+                            shadowOffsetX: 0,
+                            shadowColor: 'rgba(0, 0, 0, 0.5)'
+                        }
+                    }
+                }]
+            });
+
+            // 功能关注度图表配置
+            charts.features.setOption({
+                title: {
+                    text: '功能关注度',
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 14,
+                        fontWeight: 'normal'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {
+                        type: 'shadow'
+                    },
+                    formatter: function(params) {
+                        return params[0].name + '<br/>关注度: ' + params[0].value + ' 人';
+                    }
+                },
+                xAxis: {
+                    type: 'value'
+                },
+                yAxis: {
+                    type: 'category',
+                    data: ['暂无数据']
+                },
+                series: [{
+                    name: '关注度',
+                    type: 'bar',
+                    data: [0],
+                    itemStyle: {
+                        color: '#34C759'
+                    }
+                }]
+            });
+
+            // 地理分布散点图配置
+            geoMap.setOption({
+                title: {
+                    text: 'IP 地理位置分布',
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 16,
+                        fontWeight: 'normal'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    formatter: function(params) {
+                        return params[0].name + '<br/>用户数: ' + params[0].value;
+                    }
+                },
+                xAxis: {
+                    type: 'category',
+                    data: ['北京', '上海', '广东', '浙江', '江苏', '四川', '其他'],
+                    axisLabel: {
+                        rotate: 45
+                    }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: '用户数量'
+                },
+                series: [{
+                    name: '用户分布',
+                    type: 'bar',
+                    data: [3, 2, 2, 1, 1, 1, 0],
+                    itemStyle: {
+                        color: '#007AFF',
+                        opacity: 0.8
+                    }
+                }]
+            });
+        }
+
+        async function loadAnalytics() {
+            const timeRange = document.getElementById('timeRange').value;
+            const eventType = document.getElementById('eventType').value;
+            
+            try {
+                document.querySelectorAll('.stat-number').forEach(el => {
+                    el.textContent = '...';
+                });
+
+                const statsResponse = await fetch('/api/statistics');
+                const statsData = await statsResponse.json();
+
+                if (statsData.success) {
+                    document.getElementById('totalEvents').textContent = statsData.data.total || 0;
+                    document.getElementById('formSubmissions').textContent = 
+                        Object.values(statsData.data.models || {}).reduce((a, b) => a + parseInt(b), 0);
+                }
+
+                const analyticsResponse = await fetch('/api/analytics?time_range=' + timeRange + '&event_type=' + eventType);
+                const analyticsData = await analyticsResponse.json();
+
+                if (analyticsData.success) {
+                    console.log('Analytics 数据:', analyticsData);
+                    // 保存数据到全局变量
+                    window.analyticsData = analyticsData.data;
+                    
+                    // 更新统计数据
+                    document.getElementById('uniqueUsers').textContent = analyticsData.data.unique_users || 0;
+                    document.getElementById('avgCompletion').textContent = (analyticsData.data.completion_rate || 0) + '%';
+                    
+                    updateDataCollectionInfo(analyticsData.data);
+                    updateRecentSubmissions(analyticsData.data.recent_submissions);
+                    updateCharts(analyticsData.data);
+                    updateGeoMap(analyticsData.data.recent_submissions);
+                }
+
+                document.getElementById('errorMessage').style.display = 'none';
+
+            } catch (error) {
+                console.error('加载数据失败:', error);
+                document.getElementById('errorMessage').style.display = 'block';
+                document.getElementById('errorMessage').textContent = '加载数据失败，请稍后重试';
+            }
+        }
+
+        function updateDataCollectionInfo(data) {
+            const infoContainer = document.getElementById('dataCollectionInfo');
+            if (infoContainer && data.data_collection_info) {
+                const info = data.data_collection_info;
+                infoContainer.innerHTML = 
+                    '<div class="info-section">' +
+                        '<h3>📊 数据收集概况</h3>' +
+                        '<p><strong>总提交数:</strong> ' + info.total_submissions + '</p>' +
+                        '<p><strong>数据字段:</strong> ' + info.data_fields_collected.length + ' 个</p>' +
+                        '<p><strong>Analytics 事件:</strong> ' + info.analytics_events.length + ' 种</p>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>📋 收集的数据字段</h3>' +
+                        '<ul>' + info.data_fields_collected.map(field => '<li>' + field + '</li>').join('') + '</ul>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>📈 Analytics 事件类型</h3>' +
+                        '<ul>' + info.analytics_events.map(event => '<li>' + event + '</li>').join('') + '</ul>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>🔍 收集的元数据</h3>' +
+                        '<ul>' + info.collected_metadata.map(meta => '<li>' + meta + '</li>').join('') + '</ul>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>🔗 查看完整数据</h3>' +
+                        '<p>完整的 Analytics 数据（包括地理位置分布、设备分析等）需要通过 Cloudflare Dashboard 查看：</p>' +
+                        '<a href="' + data.dashboard_url + '" target="_blank" class="dashboard-link">Cloudflare Dashboard</a>' +
+                        '<p class="instructions">' + data.instructions + '</p>' +
+                    '</div>';
+            }
+        }
+
+        function updateRecentSubmissions(submissions) {
+            const submissionsContainer = document.getElementById('recentSubmissions');
+            if (submissionsContainer && submissions) {
+                const validSubmissions = submissions.filter(sub => sub.name && sub.ip);
+                
+                if (validSubmissions.length > 0) {
+                    let html = '<h3>📝 最近提交数据</h3><div class="submissions-grid">';
+                    
+                    validSubmissions.slice(0, 5).forEach(sub => {
+                        html += 
+                            '<div class="submission-card">' +
+                                '<div class="submission-header">' +
+                                    '<strong>' + sub.name + '</strong>' +
+                                    '<span class="submission-time">' + new Date(sub.submittedAt).toLocaleString('zh-CN') + '</span>' +
+                                '</div>' +
+                                '<div class="submission-details">' +
+                                    '<p><strong>IP:</strong> ' + sub.ip + '</p>' +
+                                    '<p><strong>型号:</strong> ' + sub.preferredModel + '</p>' +
+                                    '<p><strong>预算:</strong> ' + sub.budget + '</p>' +
+                                    '<p><strong>设备:</strong> ' + (sub.userAgent !== 'unknown' ? sub.userAgent.split(' ')[0] : '未知') + '</p>' +
+                                '</div>' +
+                            '</div>';
+                    });
+                    
+                    html += '</div>';
+                    submissionsContainer.innerHTML = html;
+                } else {
+                    submissionsContainer.innerHTML = '<p>暂无提交数据</p>';
+                }
+            }
+        }
+
+        function updateCharts(data) {
+            if (data.recent_submissions) {
+                const validSubmissions = data.recent_submissions.filter(sub => sub.preferredModel);
+                
+                // 统计 iPhone 型号偏好
+                const modelStats = {};
+                validSubmissions.forEach(sub => {
+                    modelStats[sub.preferredModel] = (modelStats[sub.preferredModel] || 0) + 1;
+                });
+
+                // 统计预算分布
+                const budgetStats = {};
+                validSubmissions.forEach(sub => {
+                    budgetStats[sub.budget] = (budgetStats[sub.budget] || 0) + 1;
+                });
+
+                // 统计购买时间偏好
+                const timeStats = {};
+                validSubmissions.forEach(sub => {
+                    if (sub.purchaseTime) {
+                        const timeLabel = getTimeLabel(sub.purchaseTime);
+                        timeStats[timeLabel] = (timeStats[timeLabel] || 0) + 1;
+                    }
+                });
+
+                // 统计功能关注度
+                const featuresStats = {};
+                validSubmissions.forEach(sub => {
+                    if (sub.features && Array.isArray(sub.features)) {
+                        sub.features.forEach(feature => {
+                            const featureLabel = getFeatureLabel(feature);
+                            featuresStats[featureLabel] = (featuresStats[featureLabel] || 0) + 1;
+                        });
+                    }
+                });
+
+                // 更新 iPhone 型号偏好图表
+                if (charts.model) {
+                    const modelData = Object.keys(modelStats).map(key => ({
+                        name: key,
+                        value: modelStats[key]
+                    }));
+                    charts.model.setOption({
+                        series: [{
+                            data: modelData.length > 0 ? modelData : [{ value: 0, name: '暂无数据' }]
+                        }]
+                    });
+                }
+
+                // 更新预算分布图表
+                if (charts.budget) {
+                    const budgetLabels = Object.keys(budgetStats);
+                    const budgetValues = Object.values(budgetStats);
+                    charts.budget.setOption({
+                        xAxis: {
+                            data: budgetLabels.length > 0 ? budgetLabels : ['暂无数据']
+                        },
+                        series: [{
+                            data: budgetValues.length > 0 ? budgetValues : [0]
+                        }]
+                    });
+                }
+
+                // 更新购买时间偏好图表
+                if (charts.time) {
+                    const timeData = Object.keys(timeStats).map(key => ({
+                        name: key,
+                        value: timeStats[key]
+                    }));
+                    charts.time.setOption({
+                        series: [{
+                            data: timeData.length > 0 ? timeData : [{ value: 0, name: '暂无数据' }]
+                        }]
+                    });
+                }
+
+                // 更新功能关注度图表
+                if (charts.features) {
+                    const featuresLabels = Object.keys(featuresStats);
+                    const featuresValues = Object.values(featuresStats);
+                    charts.features.setOption({
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: {
+                                type: 'shadow'
+                            },
+                            formatter: function(params) {
+                                return params[0].name + '<br/>关注度: ' + params[0].value + ' 人';
+                            }
+                        },
+                        yAxis: {
+                            data: featuresLabels.length > 0 ? featuresLabels : ['暂无数据']
+                        },
+                        series: [{
+                            data: featuresValues.length > 0 ? featuresValues : [0]
+                        }]
+                    });
+                }
+            }
+        }
+
+        function updateGeoMap(submissions) {
+            if (submissions && geoMap) {
+                // 从 API 响应中获取真实的地理位置数据
+                const geoData = window.analyticsData?.geo_stats || {};
+                
+                // 如果没有真实数据，使用默认数据
+                if (Object.keys(geoData).length === 0) {
+                    geoData['未知地区'] = submissions.length;
+                }
+
+                const regions = Object.keys(geoData);
+                const values = Object.values(geoData);
+
+                geoMap.setOption({
+                    xAxis: {
+                        data: regions
+                    },
+                    series: [{
+                        data: values
+                    }]
+                });
+            }
+        }
+
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initCharts();
+            loadAnalytics();
+        });
+
+        // 自动刷新数据（每5分钟）
+        setInterval(loadAnalytics, 5 * 60 * 1000);
+
+        // 响应式处理
+        window.addEventListener('resize', function() {
+            Object.values(charts).forEach(chart => {
+                chart.resize();
+            });
+            if (geoMap) {
+                geoMap.resize();
+            }
+        });
+    </script>
+</body>
+</html>
+

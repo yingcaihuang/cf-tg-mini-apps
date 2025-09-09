@@ -1,0 +1,26 @@
+name = "tg-mini-apps"
+main = "src/worker/index.ts"
+compatibility_date = "2024-01-01"
+
+[env.production]
+name = "tg-mini-apps-prod"
+
+[env.staging]
+name = "tg-mini-apps-staging"
+
+[[kv_namespaces]]
+binding = "KV_BINDING"
+id = "978ab7c3111742caacfd9e47097af1da"
+
+# Static assets configuration for Cloudflare Workers
+# Legacy site configuration is deprecated, but still works
+# Assets are now handled directly by Workers
+[site]
+bucket = "./dist"
+
+[observability.logs]
+enabled = true
+
+[[analytics_engine_datasets]]
+binding = "ANALYTICS"
+

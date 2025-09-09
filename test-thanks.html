@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>测试动画感谢效果</title>
+    <link rel="stylesheet" href="./src/styles/main.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #f2f2f7;
+            font-family: 'Inter', sans-serif;
+        }
+        .test-container {
+            max-width: 600px;
+            margin: 0 auto;
+            text-align: center;
+        }
+        .test-btn {
+            padding: 16px 32px;
+            background: linear-gradient(135deg, #007AFF, #5856D6);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            margin: 20px;
+            transition: all 0.3s ease;
+        }
+        .test-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 122, 255, 0.3);
+        }
+        .description {
+            background: white;
+            padding: 24px;
+            border-radius: 12px;
+            margin: 20px 0;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .description h2 {
+            color: #007AFF;
+            margin-bottom: 16px;
+        }
+        .description ul {
+            text-align: left;
+            max-width: 400px;
+            margin: 0 auto;
+        }
+        .description li {
+            margin: 8px 0;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>🎉 动画感谢效果测试</h1>
+        
+        <div class="description">
+            <h2>✨ 新功能特性</h2>
+            <ul>
+                <li>🎨 粒子背景动画效果</li>
+                <li>🌈 渐变背景和浮动装饰元素</li>
+                <li>⏰ 5秒倒计时自动关闭</li>
+                <li>🔘 手动关闭按钮</li>
+                <li>📱 响应式设计，支持移动端</li>
+                <li>🎭 多种CSS动画效果</li>
+            </ul>
+        </div>
+
+        <button class="test-btn" onclick="showThanks()">🚀 测试动画感谢效果</button>
+        
+        <div class="description">
+            <h2>🔧 技术实现</h2>
+            <ul>
+                <li>使用纯CSS实现所有动画效果</li>
+                <li>支持深色模式自适应</li>
+                <li>优化的动画性能</li>
+                <li>完整的响应式布局</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- 动画感谢页面 -->
+    <div id="thanksContainer" class="thanks-container" style="display: none;">
+        <!-- 粒子背景 -->
+        <div class="particles">
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+        </div>
+
+        <!-- 浮动装饰元素 -->
+        <div class="floating-element"></div>
+        <div class="floating-element"></div>
+        <div class="floating-element"></div>
+
+        <!-- 关闭按钮 -->
+        <button class="close-btn" onclick="hideThanks()">×</button>
+
+        <!-- 感谢内容 -->
+        <div class="thanks-content">
+            <div class="thanks-icon"></div>
+            <h2 class="thanks-title">感谢您的参与！</h2>
+            <p class="thanks-subtitle">您的意见对我们非常重要</p>
+            <p class="thanks-message">
+                我们已经收到您的购买意愿信息，<br>
+                我们的专业团队将尽快与您联系，<br>
+                为您提供最合适的 iPhone 推荐方案。
+            </p>
+            
+            <!-- 进度条 -->
+            <div class="progress-bar">
+                <div class="progress-fill"></div>
+            </div>
+            
+            <p style="font-size: 14px; opacity: 0.7;">
+                页面将在 <span id="countdown">5</span> 秒后自动关闭
+            </p>
+        </div>
+    </div>
+
+    <script>
+        let countdownTimer = null;
+
+        function showThanks() {
+            document.getElementById('thanksContainer').style.display = 'flex';
+            startCountdown();
+        }
+
+        function hideThanks() {
+            if (countdownTimer) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+            }
+            document.getElementById('thanksContainer').style.display = 'none';
+        }
+
+        function startCountdown() {
+            let countdown = 5;
+            document.getElementById('countdown').textContent = countdown.toString();
+            
+            countdownTimer = setInterval(() => {
+                countdown--;
+                document.getElementById('countdown').textContent = countdown.toString();
+                
+                if (countdown <= 0) {
+                    hideThanks();
+                }
+            }, 1000);
+        }
+    </script>
+</body>
+</html>

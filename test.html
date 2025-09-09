@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>测试页面 - iPhone 购买意愿收集</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="./src/styles/main.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .test-info {
+            background: #f0f8ff;
+            border: 1px solid #007AFF;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+        .test-info h3 {
+            margin: 0 0 8px 0;
+            color: #007AFF;
+        }
+        .test-info p {
+            margin: 0;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <div class="test-info">
+                <h3>🧪 测试模式</h3>
+                <p>这是一个测试页面，用于验证应用功能。在 Telegram 环境中，这些测试信息将不会显示。</p>
+            </div>
+
+            <header class="header">
+                <div class="logo">
+                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" fill="currentColor"/>
+                    </svg>
+                </div>
+                <h1>iPhone 购买意愿</h1>
+                <p class="subtitle">告诉我们您的想法，获取最新 iPhone 信息</p>
+            </header>
+
+            <form id="purchaseForm" class="form">
+                <div class="form-group">
+                    <label for="name">姓名</label>
+                    <input type="text" id="name" name="name" required placeholder="请输入您的姓名">
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">手机号码</label>
+                    <input type="tel" id="phone" name="phone" required placeholder="请输入您的手机号码">
+                </div>
+
+                <div class="form-group">
+                    <label for="currentPhone">当前使用的手机</label>
+                    <select id="currentPhone" name="currentPhone" required>
+                        <option value="">请选择</option>
+                        <option value="iphone">iPhone</option>
+                        <option value="android">Android</option>
+                        <option value="other">其他</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="preferredModel">感兴趣的 iPhone 型号</label>
+                    <select id="preferredModel" name="preferredModel" required>
+                        <option value="">请选择</option>
+                        <option value="iphone15">iPhone 15</option>
+                        <option value="iphone15pro">iPhone 15 Pro</option>
+                        <option value="iphone15promax">iPhone 15 Pro Max</option>
+                        <option value="iphone14">iPhone 14</option>
+                        <option value="iphone14pro">iPhone 14 Pro</option>
+                        <option value="notsure">还不确定</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="budget">预算范围</label>
+                    <select id="budget" name="budget" required>
+                        <option value="">请选择</option>
+                        <option value="5000-7000">¥5,000 - ¥7,000</option>
+                        <option value="7000-9000">¥7,000 - ¥9,000</option>
+                        <option value="9000-12000">¥9,000 - ¥12,000</option>
+                        <option value="12000+">¥12,000+</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="purchaseTime">计划购买时间</label>
+                    <select id="purchaseTime" name="purchaseTime" required>
+                        <option value="">请选择</option>
+                        <option value="immediately">立即购买</option>
+                        <option value="1month">1个月内</option>
+                        <option value="3months">3个月内</option>
+                        <option value="6months">6个月内</option>
+                        <option value="waiting">等待新品发布</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="features">最看重的功能（多选）</label>
+                    <div class="checkbox-group">
+                        <label class="checkbox-item">
+                            <input type="checkbox" name="features" value="camera">
+                            <span class="checkmark"></span>
+                            相机性能
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" name="features" value="battery">
+                            <span class="checkmark"></span>
+                            电池续航
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" name="features" value="performance">
+                            <span class="checkmark"></span>
+                            性能表现
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" name="features" value="design">
+                            <span class="checkmark"></span>
+                            外观设计
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" name="features" value="storage">
+                            <span class="checkmark"></span>
+                            存储容量
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" name="features" value="price">
+                            <span class="checkmark"></span>
+                            价格
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="additionalInfo">其他需求或建议</label>
+                    <textarea id="additionalInfo" name="additionalInfo" rows="3" placeholder="请告诉我们您的其他需求或建议..."></textarea>
+                </div>
+
+                <button type="submit" class="submit-btn">
+                    <span class="btn-text">提交意愿</span>
+                    <div class="loading-spinner" style="display: none;"></div>
+                </button>
+            </form>
+
+            <div id="successMessage" class="success-message" style="display: none;">
+                <div class="success-icon">✓</div>
+                <h3>提交成功！</h3>
+                <p>感谢您的参与，我们会及时与您联系。</p>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="./src/scripts/main.ts"></script>
+</body>
+</html>

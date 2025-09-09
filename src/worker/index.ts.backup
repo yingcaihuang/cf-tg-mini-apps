@@ -1,0 +1,1398 @@
+import { PurchaseIntention } from '../scripts/main';
+import { Analytics, getGeoLocation, parseUserAgent } from './analytics';
+import { getAssetFromKV } from '@cloudflare/kv-asset-handler';
+
+interface Env {
+  KV_BINDING: KVNamespace;
+  __STATIC_CONTENT: KVNamespace;
+  __STATIC_CONTENT_MANIFEST: string;
+  ANALYTICS: AnalyticsEngineDataset;
+}
+
+interface ApiResponse {
+  success: boolean;
+  message?: string;
+  data?: any;
+}
+
+// CORS 头部
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Max-Age': '86400',
+};
+
+// 验证 Telegram Web App 数据
+function validateTelegramData(initData: string): boolean {
+  // 这里应该实现 Telegram 数据验证
+  // 为了演示，我们暂时返回 true
+  // 在生产环境中，你需要验证 initData 的签名
+  return true;
+}
+
+// 验证表单数据
+function validateFormData(data: any): { isValid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  
+  if (!data.name || data.name.trim().length < 2) {
+    errors.push('姓名至少需要2个字符');
+  }
+  
+  if (!data.phone || !/^1[3-9]\d{9}$/.test(data.phone)) {
+    errors.push('请输入有效的手机号码');
+  }
+  
+  if (!data.currentPhone) {
+    errors.push('请选择当前使用的手机');
+  }
+  
+  if (!data.preferredModel) {
+    errors.push('请选择感兴趣的 iPhone 型号');
+  }
+  
+  if (!data.budget) {
+    errors.push('请选择预算范围');
+  }
+  
+  if (!data.purchaseTime) {
+    errors.push('请选择计划购买时间');
+  }
+  
+  if (!data.features || data.features.length === 0) {
+    errors.push('请至少选择一个功能');
+  }
+  
+  return {
+    isValid: errors.length === 0,
+    errors
+  };
+}
+
+// 生成唯一 ID
+function generateId(): string {
+  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+}
+
+// 处理静态资源
+async function handleStaticAssets(request: Request, env: Env): Promise<Response> {
+  try {
+    return await getAssetFromKV(
+      {
+        request,
+        waitUntil: () => {},
+      },
+      {
+        ASSET_NAMESPACE: env.__STATIC_CONTENT,
+        ASSET_MANIFEST: JSON.parse(env.__STATIC_CONTENT_MANIFEST),
+        cacheControl: {
+          browserTTL: 86400, // 1 day
+          edgeTTL: 86400,    // 1 day
+        },
+      }
+    );
+  } catch (error) {
+    console.error('获取静态资源失败:', error);
+    return new Response('页面未找到', { status: 404 });
+  }
+}
+
+// 处理表单提交
+async function handleSubmitIntention(request: Request, env: Env): Promise<Response> {
+  const analytics = new Analytics(env.ANALYTICS);
+  const startTime = Date.now();
+  
+  try {
+    const data: PurchaseIntention = await request.json();
+    
+    // 获取客户端信息
+    const clientIP = request.headers.get('CF-Connecting-IP') || 
+                    request.headers.get('X-Forwarded-For') || 
+                    'unknown';
+    const userAgent = request.headers.get('User-Agent') || 'unknown';
+    
+    // 验证表单数据
+    const validation = validateFormData(data);
+    if (!validation.isValid) {
+      // 记录验证错误
+      await analytics.recordError(new Error(validation.errors.join(', ')), {
+        ip: clientIP,
+        userAgent,
+        telegramUser: data.telegramUser,
+        pageUrl: request.url
+      });
+      
+      return new Response(JSON.stringify({
+        success: false,
+        message: validation.errors.join(', ')
+      }), {
+        status: 400,
+        headers: {
+          'Content-Type': 'application/json',
+          ...corsHeaders
+        }
+      });
+    }
+    
+    // 添加 IP 信息
+    data.ip = clientIP;
+    
+    // 生成唯一 ID
+    const submissionId = generateId();
+    
+    // 存储到 KV
+    await env.KV_BINDING.put(submissionId, JSON.stringify(data), {
+      metadata: {
+        submittedAt: data.submittedAt,
+        telegramUserId: data.telegramUser?.id,
+        preferredModel: data.preferredModel,
+        budget: data.budget
+      }
+    });
+    
+    // 记录统计信息
+    await recordStatistics(env, data);
+    
+    // 记录 Analytics 事件
+    const submissionDuration = Date.now() - startTime;
+    await analytics.recordFormSubmission(data, {
+      ip: clientIP,
+      userAgent,
+      telegramUser: data.telegramUser,
+      submissionDuration,
+      errorCount: validation.errors.length
+    });
+    
+    return new Response(JSON.stringify({
+      success: true,
+      message: '提交成功',
+      data: { submissionId }
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+    
+  } catch (error) {
+    console.error('处理表单提交时出错:', error);
+    
+    // 记录错误到 Analytics
+    const clientIP = request.headers.get('CF-Connecting-IP') || 
+                    request.headers.get('X-Forwarded-For') || 
+                    'unknown';
+    const userAgent = request.headers.get('User-Agent') || 'unknown';
+    
+    await analytics.recordError(error as Error, {
+      ip: clientIP,
+      userAgent,
+      pageUrl: request.url
+    });
+    
+    return new Response(JSON.stringify({
+      success: false,
+      message: '服务器内部错误'
+    }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+  }
+}
+
+// 记录统计信息
+async function recordStatistics(env: Env, data: PurchaseIntention): Promise<void> {
+  try {
+    // 记录总体统计
+    const totalKey = 'stats:total';
+    const total = await env.KV_BINDING.get(totalKey) || '0';
+    await env.KV_BINDING.put(totalKey, (parseInt(total) + 1).toString());
+    
+    // 记录型号偏好统计
+    const modelKey = `stats:model:${data.preferredModel}`;
+    const modelCount = await env.KV_BINDING.get(modelKey) || '0';
+    await env.KV_BINDING.put(modelKey, (parseInt(modelCount) + 1).toString());
+    
+    // 记录预算分布统计
+    const budgetKey = `stats:budget:${data.budget}`;
+    const budgetCount = await env.KV_BINDING.get(budgetKey) || '0';
+    await env.KV_BINDING.put(budgetKey, (parseInt(budgetCount) + 1).toString());
+    
+    // 记录功能偏好统计
+    for (const feature of data.features) {
+      const featureKey = `stats:feature:${feature}`;
+      const featureCount = await env.KV_BINDING.get(featureKey) || '0';
+      await env.KV_BINDING.put(featureKey, (parseInt(featureCount) + 1).toString());
+    }
+    
+  } catch (error) {
+    console.error('记录统计信息时出错:', error);
+  }
+}
+
+// 获取统计数据
+async function getStatistics(env: Env): Promise<Response> {
+  try {
+    const stats: any = {};
+    
+    // 获取总体统计
+    stats.total = await env.KV_BINDING.get('stats:total') || '0';
+    
+    // 获取型号偏好统计
+    const models = ['iphone15', 'iphone15pro', 'iphone15promax', 'iphone14', 'iphone14pro', 'notsure'];
+    stats.models = {};
+    for (const model of models) {
+      stats.models[model] = await env.KV_BINDING.get(`stats:model:${model}`) || '0';
+    }
+    
+    // 获取预算分布统计
+    const budgets = ['5000-7000', '7000-9000', '9000-12000', '12000+'];
+    stats.budgets = {};
+    for (const budget of budgets) {
+      stats.budgets[budget] = await env.KV_BINDING.get(`stats:budget:${budget}`) || '0';
+    }
+    
+    // 获取功能偏好统计
+    const features = ['camera', 'battery', 'performance', 'design', 'storage', 'price'];
+    stats.features = {};
+    for (const feature of features) {
+      stats.features[feature] = await env.KV_BINDING.get(`stats:feature:${feature}`) || '0';
+    }
+    
+    return new Response(JSON.stringify({
+      success: true,
+      data: stats
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+    
+  } catch (error) {
+    console.error('获取统计数据时出错:', error);
+    return new Response(JSON.stringify({
+      success: false,
+      message: '获取统计数据失败'
+    }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+  }
+}
+
+// 获取提交列表（管理员功能）
+async function getSubmissions(env: Env, request: Request): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const limit = parseInt(url.searchParams.get('limit') || '50');
+    const offset = parseInt(url.searchParams.get('offset') || '0');
+    
+    // 获取提交列表
+    const list = await env.KV_BINDING.list({
+      limit: Math.min(limit, 100), // 最大限制 100
+      prefix: 'stats:'
+    });
+    
+    const submissions: any[] = [];
+    
+    // 获取详细信息
+    for (const key of list.keys.slice(offset, offset + limit)) {
+      if (!key.name.startsWith('stats:')) {
+        const data = await env.KV_BINDING.get(key.name);
+        if (data) {
+          submissions.push({
+            id: key.name,
+            ...JSON.parse(data),
+            metadata: key.metadata
+          });
+        }
+      }
+    }
+    
+    return new Response(JSON.stringify({
+      success: true,
+      data: {
+        submissions,
+        total: list.keys.length,
+        hasMore: offset + limit < list.keys.length
+      }
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+    
+  } catch (error) {
+    console.error('获取提交列表时出错:', error);
+    return new Response(JSON.stringify({
+      success: false,
+      message: '获取提交列表失败'
+    }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+  }
+}
+
+// 主处理函数
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    
+    // 处理 CORS 预检请求
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 200,
+        headers: corsHeaders
+      });
+    }
+    
+    // API 路由
+    if (path.startsWith('/api/')) {
+      switch (path) {
+        case '/api/submit-intention':
+          if (request.method === 'POST') {
+            return handleSubmitIntention(request, env);
+          }
+          break;
+          
+        case '/api/statistics':
+          if (request.method === 'GET') {
+            return getStatistics(env);
+          }
+          break;
+          
+        case '/api/submissions':
+          if (request.method === 'GET') {
+            return getSubmissions(env, request);
+          }
+          break;
+          
+        case '/api/analytics':
+          if (request.method === 'GET') {
+            return getAnalyticsData(env, request);
+          }
+          break;
+          
+        default:
+          return new Response(JSON.stringify({
+            success: false,
+            message: 'API 端点不存在'
+          }), {
+            status: 404,
+            headers: {
+              'Content-Type': 'application/json',
+              ...corsHeaders
+            }
+          });
+      }
+    }
+    
+    // 特殊页面路由处理
+    if (path === '/' || path === '/index.html') {
+      return handleMainPage();
+    }
+    
+    if (path === '/nav.html') {
+      return handleNavigationPage();
+    }
+    
+    if (path === '/analytics-dashboard.html') {
+      return handleAnalyticsDashboard();
+    }
+    
+    // 如果以上路由都不匹配，返回 404
+    return new Response('页面未找到', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+    });
+  }
+};
+
+// 处理主页
+function handleMainPage(): Response {
+  const html = `<!DOCTYPE html>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>iPhone 购买意愿收集</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 20px; background: #f2f2f7; }
+        .container { max-width: 480px; margin: 0 auto; background: white; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .header { text-align: center; margin-bottom: 32px; }
+        .logo { width: 64px; height: 64px; background: linear-gradient(135deg, #007AFF, #5856D6); border-radius: 50%; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; color: white; }
+        h1 { font-size: 28px; font-weight: 700; margin-bottom: 8px; }
+        .subtitle { color: #8E8E93; font-size: 16px; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+        input, select, textarea { width: 100%; padding: 12px 16px; border: 2px solid #C7C7CC; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        .submit-btn { width: 100%; padding: 16px 24px; background: linear-gradient(135deg, #007AFF, #5856D6); color: white; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; }
+        .success-message { text-align: center; padding: 32px 24px; }
+        .success-icon { width: 64px; height: 64px; background: #34C759; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; color: white; margin: 0 auto 16px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <div class="logo">📱</div>
+            <h1>iPhone 购买意愿</h1>
+            <p class="subtitle">告诉我们您的想法，获取最新 iPhone 信息</p>
+        </header>
+        <form id="purchaseForm">
+            <div class="form-group">
+                <label for="name">姓名</label>
+                <input type="text" id="name" name="name" required placeholder="请输入您的姓名">
+            </div>
+            <div class="form-group">
+                <label for="phone">手机号码</label>
+                <input type="tel" id="phone" name="phone" required placeholder="请输入您的手机号码">
+            </div>
+            <div class="form-group">
+                <label for="currentPhone">当前使用的手机</label>
+                <select id="currentPhone" name="currentPhone" required>
+                    <option value="">请选择</option>
+                    <option value="iphone">iPhone</option>
+                    <option value="android">Android</option>
+                    <option value="other">其他</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="preferredModel">感兴趣的 iPhone 型号</label>
+                <select id="preferredModel" name="preferredModel" required>
+                    <option value="">请选择</option>
+                    <option value="iphone15">iPhone 15</option>
+                    <option value="iphone15pro">iPhone 15 Pro</option>
+                    <option value="iphone15promax">iPhone 15 Pro Max</option>
+                    <option value="iphone14">iPhone 14</option>
+                    <option value="iphone14pro">iPhone 14 Pro</option>
+                    <option value="notsure">还不确定</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="budget">预算范围</label>
+                <select id="budget" name="budget" required>
+                    <option value="">请选择</option>
+                    <option value="5000-7000">¥5,000 - ¥7,000</option>
+                    <option value="7000-9000">¥7,000 - ¥9,000</option>
+                    <option value="9000-12000">¥9,000 - ¥12,000</option>
+                    <option value="12000+">¥12,000+</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="purchaseTime">计划购买时间</label>
+                <select id="purchaseTime" name="purchaseTime" required>
+                    <option value="">请选择</option>
+                    <option value="immediately">立即购买</option>
+                    <option value="1month">1个月内</option>
+                    <option value="3months">3个月内</option>
+                    <option value="6months">6个月内</option>
+                    <option value="waiting">等待新品发布</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>最看重的功能（多选）</label>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <label><input type="checkbox" name="features" value="camera"> 相机性能</label>
+                    <label><input type="checkbox" name="features" value="battery"> 电池续航</label>
+                    <label><input type="checkbox" name="features" value="performance"> 性能表现</label>
+                    <label><input type="checkbox" name="features" value="design"> 外观设计</label>
+                    <label><input type="checkbox" name="features" value="storage"> 存储容量</label>
+                    <label><input type="checkbox" name="features" value="price"> 价格</label>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="additionalInfo">其他需求或建议</label>
+                <textarea id="additionalInfo" name="additionalInfo" rows="3" placeholder="请告诉我们您的其他需求或建议..."></textarea>
+            </div>
+            <button type="submit" class="submit-btn">提交意愿</button>
+        </form>
+        <div id="successMessage" class="success-message" style="display: none;">
+            <div class="success-icon">✓</div>
+            <h3>提交成功！</h3>
+            <p>感谢您的参与，我们会及时与您联系。</p>
+        </div>
+    </div>
+    <script>
+        document.getElementById('purchaseForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const formData = new FormData(this);
+            const data = {
+                name: formData.get('name'),
+                phone: formData.get('phone'),
+                currentPhone: formData.get('currentPhone'),
+                preferredModel: formData.get('preferredModel'),
+                budget: formData.get('budget'),
+                purchaseTime: formData.get('purchaseTime'),
+                features: formData.getAll('features'),
+                additionalInfo: formData.get('additionalInfo'),
+                submittedAt: new Date().toISOString()
+            };
+            
+            try {
+                const response = await fetch('/api/submit-intention', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                
+                if (response.ok) {
+                    document.getElementById('purchaseForm').style.display = 'none';
+                    document.getElementById('successMessage').style.display = 'block';
+                } else {
+                    alert('提交失败，请稍后重试');
+                }
+            } catch (error) {
+                alert('提交失败，请稍后重试');
+            }
+        });
+    </script>
+</body>
+</html>`, {
+        headers: {
+          'Content-Type': 'text/html;charset=utf-8',
+        },
+      });
+    }
+    
+    // 返回 404 页面
+    return new Response('页面未找到', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+    });
+  }
+};
+
+// 获取 Analytics 数据
+async function getAnalyticsData(env: Env, request: Request): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const eventType = url.searchParams.get('event_type') || '';
+    const timeRange = url.searchParams.get('time_range') || '24h';
+    
+    // 获取最近的提交数据来展示收集的信息
+    const submissions = await env.KV_BINDING.list({ limit: 10 });
+    const recentSubmissions = [];
+    
+    for (const key of submissions.keys) {
+      const value = await env.KV_BINDING.get(key.name);
+      if (value) {
+        const submission = JSON.parse(value);
+        recentSubmissions.push({
+          id: key.name,
+          name: submission.name,
+          ip: submission.ip,
+          preferredModel: submission.preferredModel,
+          budget: submission.budget,
+          submittedAt: submission.submittedAt,
+          userAgent: submission.userAgent || 'unknown'
+        });
+      }
+    }
+    
+    // 统计收集的数据类型
+    const dataCollectionInfo = {
+      total_submissions: recentSubmissions.length,
+      data_fields_collected: [
+        '用户姓名',
+        '手机号码', 
+        '当前手机型号',
+        '感兴趣的 iPhone 型号',
+        '预算范围',
+        '计划购买时间',
+        '关注的功能特性',
+        'IP 地址',
+        '用户代理信息',
+        '提交时间戳',
+        'Telegram 用户信息（如果可用）'
+      ],
+      analytics_events: [
+        'form_submission - 表单提交事件',
+        'page_view - 页面访问事件', 
+        'error - 错误事件',
+        'user_interaction - 用户交互事件'
+      ],
+      collected_metadata: [
+        'IP 地址和地理位置',
+        '设备类型和浏览器信息',
+        '表单填写耗时',
+        '错误次数统计',
+        '用户会话信息'
+      ]
+    };
+    
+    return new Response(JSON.stringify({
+      success: true,
+      data: {
+        data_collection_info: dataCollectionInfo,
+        recent_submissions: recentSubmissions,
+        dashboard_url: 'https://dash.cloudflare.com/',
+        instructions: '在 Cloudflare Dashboard 中查看完整的 Analytics 数据：Workers & Pages > tg-mini-apps > Analytics'
+      },
+      message: 'Analytics 数据收集正常，完整数据请查看 Cloudflare Dashboard'
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+    
+  } catch (error) {
+    console.error('获取 Analytics 数据时出错:', error);
+    return new Response(JSON.stringify({
+      success: false,
+      message: '获取分析数据失败'
+    }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json',
+        ...corsHeaders
+      }
+    });
+  }
+}
+
+// 处理导航页面
+function handleNavigationPage(): Response {
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>导航页面 - iPhone 购买意愿收集</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #007AFF;
+            --secondary-color: #5856D6;
+            --success-color: #34C759;
+            --warning-color: #FF9500;
+            --background-color: #F2F2F7;
+            --surface-color: #FFFFFF;
+            --text-primary: #000000;
+            --text-secondary: #8E8E93;
+            --shadow-light: 0 2px 8px rgba(0, 0, 0, 0.1);
+            --shadow-medium: 0 4px 16px rgba(0, 0, 0, 0.15);
+            --border-radius: 12px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 0;
+        }
+        
+        .nav-container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 40px 20px;
+        }
+        
+        .nav-header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        
+        .nav-header h1 {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .nav-grid {
+            display: grid;
+            gap: 20px;
+        }
+        
+        .nav-card {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            text-decoration: none;
+            color: var(--text-primary);
+            transition: var(--transition);
+            border: 2px solid transparent;
+            display: block;
+        }
+        
+        .nav-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-medium);
+            border-color: var(--primary-color);
+        }
+        
+        .nav-card h3 {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .nav-card p {
+            color: var(--text-secondary);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        
+        .nav-icon {
+            font-size: 24px;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-left: auto;
+        }
+        
+        .status-active {
+            background: rgba(52, 199, 89, 0.1);
+            color: var(--success-color);
+        }
+        
+        .status-dev {
+            background: rgba(255, 149, 0, 0.1);
+            color: var(--warning-color);
+        }
+    </style>
+</head>
+<body>
+    <div class="nav-container">
+        <div class="nav-header">
+            <h1>📱 iPhone 购买意愿收集</h1>
+            <p>Telegram Mini App 功能导航</p>
+        </div>
+
+        <div class="nav-grid">
+            <a href="/" class="nav-card">
+                <h3>
+                    <span class="nav-icon">📝</span>
+                    主表单页面
+                    <span class="status-badge status-active">生产</span>
+                </h3>
+                <p>用户填写 iPhone 购买意愿的主要表单页面，支持 Telegram Mini App 集成。</p>
+            </a>
+
+            <a href="/analytics-dashboard.html" class="nav-card">
+                <h3>
+                    <span class="nav-icon">📊</span>
+                    Analytics Dashboard
+                    <span class="status-badge status-active">分析</span>
+                </h3>
+                <p>数据分析和可视化界面，展示用户行为统计和趋势分析。</p>
+            </a>
+
+            <a href="/api/statistics" class="nav-card">
+                <h3>
+                    <span class="nav-icon">🔢</span>
+                    统计数据 API
+                    <span class="status-badge status-active">API</span>
+                </h3>
+                <p>获取表单提交统计数据的 JSON API 接口。</p>
+            </a>
+
+            <a href="/api/analytics" class="nav-card">
+                <h3>
+                    <span class="nav-icon">📈</span>
+                    Analytics API
+                    <span class="status-badge status-active">API</span>
+                </h3>
+                <p>获取详细分析数据的 API 接口，支持时间范围和事件类型过滤。</p>
+            </a>
+        </div>
+
+        <div style="text-align: center; margin-top: 40px; color: var(--text-secondary); font-size: 14px;">
+            <p>版本: 1.0.2 | 最后更新: 2024年1月</p>
+        </div>
+    </div>
+</body>
+</html>`;
+
+  return new Response(html, {
+    headers: {
+      'Content-Type': 'text/html;charset=utf-8',
+    },
+  });
+}
+
+// 处理 Analytics Dashboard 页面
+function handleAnalyticsDashboard(): Response {
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics Dashboard - iPhone 购买意愿分析</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary-color: #007AFF;
+            --secondary-color: #5856D6;
+            --success-color: #34C759;
+            --warning-color: #FF9500;
+            --background-color: #F2F2F7;
+            --surface-color: #FFFFFF;
+            --text-primary: #000000;
+            --text-secondary: #8E8E93;
+            --border-color: #C7C7CC;
+            --shadow-light: 0 2px 8px rgba(0, 0, 0, 0.1);
+            --border-radius: 12px;
+            --border-radius-small: 8px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 0;
+            line-height: 1.6;
+        }
+        
+        .dashboard {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        .dashboard-header {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+        
+        .dashboard-header h1 {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 32px;
+        }
+        
+        .stat-card {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            text-align: center;
+        }
+        
+        .stat-number {
+            font-size: 36px;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin-bottom: 8px;
+        }
+        
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-weight: 500;
+        }
+        
+        .chart-container {
+            background: var(--surface-color);
+            border-radius: var(--border-radius);
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            margin-bottom: 24px;
+        }
+        
+        .chart-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--text-primary);
+        }
+        
+        .filters {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+        
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .filter-group label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+        
+        .filter-group select {
+            padding: 8px 12px;
+            border: 2px solid var(--border-color);
+            border-radius: var(--border-radius-small);
+            font-size: 14px;
+            background: var(--surface-color);
+            color: var(--text-primary);
+        }
+
+        .data-info {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .info-section {
+            margin-bottom: 24px;
+            padding: 16px;
+            background: rgba(0, 122, 255, 0.05);
+            border-radius: var(--border-radius);
+            border-left: 4px solid var(--primary-color);
+        }
+
+        .info-section h3 {
+            margin: 0 0 12px 0;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+
+        .info-section ul {
+            margin: 8px 0;
+            padding-left: 20px;
+        }
+
+        .info-section li {
+            margin: 4px 0;
+            font-size: 14px;
+        }
+
+        .dashboard-link {
+            display: inline-block;
+            padding: 8px 16px;
+            background: var(--primary-color);
+            color: white;
+            text-decoration: none;
+            border-radius: var(--border-radius);
+            font-weight: 500;
+            margin: 8px 0;
+        }
+
+        .dashboard-link:hover {
+            background: var(--secondary-color);
+        }
+
+        .instructions {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 8px;
+        }
+
+        .submissions-info {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .submissions-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+        }
+
+        .submission-card {
+            background: rgba(0, 122, 255, 0.05);
+            border: 1px solid rgba(0, 122, 255, 0.2);
+            border-radius: var(--border-radius);
+            padding: 16px;
+        }
+
+        .submission-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(0, 122, 255, 0.2);
+        }
+
+        .submission-time {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .submission-details p {
+            margin: 4px 0;
+            font-size: 14px;
+        }
+
+        .submission-details strong {
+            color: var(--primary-color);
+        }
+        
+        .refresh-btn {
+            padding: 8px 16px;
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: var(--border-radius-small);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+        
+        .refresh-btn:hover {
+            background: var(--secondary-color);
+        }
+        
+        .error {
+            background: #fee;
+            border: 1px solid #fcc;
+            color: #c33;
+            padding: 16px;
+            border-radius: var(--border-radius-small);
+            margin-bottom: 24px;
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <div class="dashboard-header">
+            <h1>📊 Analytics Dashboard</h1>
+            <p>iPhone 购买意愿数据分析</p>
+        </div>
+
+        <div class="filters">
+            <div class="filter-group">
+                <label>时间范围</label>
+                <select id="timeRange">
+                    <option value="1h">最近1小时</option>
+                    <option value="24h" selected>最近24小时</option>
+                    <option value="7d">最近7天</option>
+                    <option value="30d">最近30天</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>事件类型</label>
+                <select id="eventType">
+                    <option value="">全部事件</option>
+                    <option value="form_submission">表单提交</option>
+                    <option value="page_view">页面访问</option>
+                    <option value="error">错误</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>&nbsp;</label>
+                <button class="refresh-btn" onclick="loadAnalytics()">🔄 刷新数据</button>
+            </div>
+        </div>
+
+        <div id="errorMessage" class="error" style="display: none;"></div>
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-number" id="totalEvents">-</div>
+                <div class="stat-label">总事件数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="formSubmissions">-</div>
+                <div class="stat-label">表单提交</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="pageViews">-</div>
+                <div class="stat-label">页面访问</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="errors">-</div>
+                <div class="stat-label">错误数量</div>
+            </div>
+        </div>
+
+        <div class="chart-container">
+            <div class="chart-title">📊 数据收集信息</div>
+            <div id="dataCollectionInfo" class="data-info">
+                <p>正在加载数据收集信息...</p>
+            </div>
+        </div>
+
+        <div class="chart-container">
+            <div class="chart-title">📝 最近提交数据</div>
+            <div id="recentSubmissions" class="submissions-info">
+                <p>正在加载最近提交数据...</p>
+            </div>
+        </div>
+
+        <div class="chart-container">
+            <div class="chart-title">🌍 IP 分布</div>
+            <canvas id="geoChart" width="400" height="200"></canvas>
+        </div>
+
+        <div class="chart-container">
+            <div class="chart-title">🎯 iPhone 型号偏好</div>
+            <canvas id="modelChart" width="400" height="200"></canvas>
+        </div>
+    </div>
+
+    <script>
+        let charts = {};
+
+        // 初始化图表
+        function initCharts() {
+            // 地理分布图表
+            const geoCtx = document.getElementById('geoChart').getContext('2d');
+            charts.geo = new Chart(geoCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['总提交', '独立IP', '其他'],
+                    datasets: [{
+                        data: [0, 0, 0],
+                        backgroundColor: ['#007AFF', '#5856D6', '#34C759']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    }
+                }
+            });
+
+            // iPhone 型号偏好图表
+            const modelCtx = document.getElementById('modelChart').getContext('2d');
+            charts.model = new Chart(modelCtx, {
+                type: 'bar',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '选择人数',
+                        data: [],
+                        backgroundColor: '#007AFF'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        // 加载分析数据
+        async function loadAnalytics() {
+            const timeRange = document.getElementById('timeRange').value;
+            const eventType = document.getElementById('eventType').value;
+            
+            try {
+                // 显示加载状态
+                document.querySelectorAll('.stat-number').forEach(el => {
+                    el.textContent = '...';
+                });
+
+                // 获取统计数据
+                const statsResponse = await fetch('/api/statistics');
+                const statsData = await statsResponse.json();
+
+                if (statsData.success) {
+                    // 更新统计卡片
+                    document.getElementById('totalEvents').textContent = statsData.data.total || 0;
+                    document.getElementById('formSubmissions').textContent = 
+                        Object.values(statsData.data.models || {}).reduce((a, b) => a + parseInt(b), 0);
+                    document.getElementById('pageViews').textContent = 'N/A';
+                    document.getElementById('errors').textContent = 'N/A';
+                }
+
+                // 获取 Analytics 数据
+                const analyticsResponse = await fetch('/api/analytics?time_range=' + timeRange + '&event_type=' + eventType);
+                const analyticsData = await analyticsResponse.json();
+
+                if (analyticsData.success) {
+                    console.log('Analytics 数据:', analyticsData);
+                    
+                    // 更新数据收集信息
+                    updateDataCollectionInfo(analyticsData.data);
+                    
+                    // 更新最近提交数据
+                    updateRecentSubmissions(analyticsData.data.recent_submissions);
+                    
+                    // 更新图表数据
+                    updateCharts(analyticsData.data);
+                }
+
+                // 隐藏错误消息
+                document.getElementById('errorMessage').style.display = 'none';
+
+            } catch (error) {
+                console.error('加载数据失败:', error);
+                document.getElementById('errorMessage').style.display = 'block';
+                document.getElementById('errorMessage').textContent = '加载数据失败，请稍后重试';
+            }
+        }
+
+        // 更新数据收集信息
+        function updateDataCollectionInfo(data) {
+            const infoContainer = document.getElementById('dataCollectionInfo');
+            if (infoContainer && data.data_collection_info) {
+                const info = data.data_collection_info;
+                
+                infoContainer.innerHTML = 
+                    '<div class="info-section">' +
+                        '<h3>📊 数据收集概况</h3>' +
+                        '<p><strong>总提交数:</strong> ' + info.total_submissions + '</p>' +
+                        '<p><strong>数据字段:</strong> ' + info.data_fields_collected.length + ' 个</p>' +
+                        '<p><strong>Analytics 事件:</strong> ' + info.analytics_events.length + ' 种</p>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>📋 收集的数据字段</h3>' +
+                        '<ul>' + info.data_fields_collected.map(field => '<li>' + field + '</li>').join('') + '</ul>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>📈 Analytics 事件类型</h3>' +
+                        '<ul>' + info.analytics_events.map(event => '<li>' + event + '</li>').join('') + '</ul>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>🔍 收集的元数据</h3>' +
+                        '<ul>' + info.collected_metadata.map(meta => '<li>' + meta + '</li>').join('') + '</ul>' +
+                    '</div>' +
+                    '<div class="info-section">' +
+                        '<h3>🔗 查看完整数据</h3>' +
+                        '<p>完整的 Analytics 数据（包括地理位置分布、设备分析等）需要通过 Cloudflare Dashboard 查看：</p>' +
+                        '<a href="' + data.dashboard_url + '" target="_blank" class="dashboard-link">Cloudflare Dashboard</a>' +
+                        '<p class="instructions">' + data.instructions + '</p>' +
+                    '</div>';
+            }
+        }
+
+        // 更新最近提交数据
+        function updateRecentSubmissions(submissions) {
+            const submissionsContainer = document.getElementById('recentSubmissions');
+            if (submissionsContainer && submissions) {
+                const validSubmissions = submissions.filter(sub => sub.name && sub.ip);
+                
+                if (validSubmissions.length > 0) {
+                    let html = '<h3>📝 最近提交数据</h3><div class="submissions-grid">';
+                    
+                    validSubmissions.slice(0, 5).forEach(sub => {
+                        html += 
+                            '<div class="submission-card">' +
+                                '<div class="submission-header">' +
+                                    '<strong>' + sub.name + '</strong>' +
+                                    '<span class="submission-time">' + new Date(sub.submittedAt).toLocaleString('zh-CN') + '</span>' +
+                                '</div>' +
+                                '<div class="submission-details">' +
+                                    '<p><strong>IP:</strong> ' + sub.ip + '</p>' +
+                                    '<p><strong>型号:</strong> ' + sub.preferredModel + '</p>' +
+                                    '<p><strong>预算:</strong> ' + sub.budget + '</p>' +
+                                    '<p><strong>设备:</strong> ' + (sub.userAgent !== 'unknown' ? sub.userAgent.split(' ')[0] : '未知') + '</p>' +
+                                '</div>' +
+                            '</div>';
+                    });
+                    
+                    html += '</div>';
+                    submissionsContainer.innerHTML = html;
+                } else {
+                    submissionsContainer.innerHTML = '<p>暂无提交数据</p>';
+                }
+            }
+        }
+
+        // 更新图表数据
+        function updateCharts(data) {
+            if (data.recent_submissions) {
+                const validSubmissions = data.recent_submissions.filter(sub => sub.preferredModel);
+                
+                // 统计 iPhone 型号偏好
+                const modelStats = {};
+                validSubmissions.forEach(sub => {
+                    modelStats[sub.preferredModel] = (modelStats[sub.preferredModel] || 0) + 1;
+                });
+
+                // 更新 iPhone 型号偏好图表
+                if (charts.model) {
+                    const labels = Object.keys(modelStats);
+                    const values = Object.values(modelStats);
+                    
+                    charts.model.data.labels = labels;
+                    charts.model.data.datasets[0].data = values;
+                    charts.model.update();
+                }
+
+                // 更新地理分布图表（使用 IP 信息）
+                if (charts.geo) {
+                    const ipCount = validSubmissions.length;
+                    const uniqueIPs = new Set(validSubmissions.map(sub => sub.ip)).size;
+                    
+                    charts.geo.data.labels = ['总提交', '独立IP', '其他'];
+                    charts.geo.data.datasets[0].data = [ipCount, uniqueIPs, 0];
+                    charts.geo.update();
+                }
+            }
+        }
+
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initCharts();
+            loadAnalytics();
+        });
+
+        // 自动刷新数据（每5分钟）
+        setInterval(loadAnalytics, 5 * 60 * 1000);
+    </script>
+</body>
+</html>`;
+
+  return new Response(html, {
+    headers: {
+      'Content-Type': 'text/html;charset=utf-8',
+    },
+  });
+}
+
